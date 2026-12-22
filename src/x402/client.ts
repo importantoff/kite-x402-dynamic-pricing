@@ -14,6 +14,10 @@ export class X402PaymentHandler {
    * Parse WWW-Authenticate header from HTTP 402 Payment Required response
    */
   public parseChallenge(headerValue: string): X402PaymentRequirement {
+    if (typeof headerValue !== "string" || headerValue.trim().length === 0) {
+      throw new Error("Invalid x402 challenge: header value must be a non-empty string");
+    }
+
     const parts = headerValue.split(",").map((s) => s.trim());
     const result: Partial<X402PaymentRequirement> = {
       scheme: "x402",
@@ -22,12 +26,24 @@ export class X402PaymentHandler {
     };
 
     for (const part of parts) {
+      if (part.length === 0) continue;
       const [key, val] = part.split("=").map((v) => v.trim().replace(/^"|"$/g, ""));
       if (key === "payee") result.payee = val;
-      if (key === "amount") result.amount = BigInt(val);
+      if (key === "amount") {
+        if (!val || !/^\d+$/.test(val)) {
+          throw new Error(`Invalid x402 challenge: amount must be a non-negative integer, got "${val}"`);
+        }
+        result.amount = BigInt(val);
+      }
       if (key === "token") result.tokenAddress = val;
       if (key === "nonce") result.nonce = val;
-      if (key === "expiry") result.expiry = parseInt(val, 10);
+      if (key === "expiry") {
+        const parsed = parseInt(val, 10);
+        if (!Number.isFinite(parsed)) {
+          throw new Error(`Invalid x402 challenge: expiry must be a numeric timestamp, got "${val}"`);
+        }
+        result.expiry = parsed;
+      }
     }
 
     return result as X402PaymentRequirement;
@@ -56,8 +72,11 @@ export class X402PaymentHandler {
    * Verifies receipt authenticity on payee side
    */
   public verifyReceipt(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
+    if (!receipt || !req) return false;
+    if (!receipt.payee || !req.payee) return false;
     if (receipt.payee.toLowerCase() !== req.payee.toLowerCase()) return false;
     if (receipt.amount < req.amount) return false;
+    if (!Number.isFinite(req.expiry) || req.expiry <= 0) return false;
     if (Date.now() > req.expiry) return false;
     return Boolean(receipt.signature && receipt.signature.length > 0);
   }
