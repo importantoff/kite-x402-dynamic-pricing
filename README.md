@@ -39,6 +39,8 @@
 [ X402DynamicPricing Verified Execution & State Anchor ]
 ```
 
+> **Verification note:** On step 3, the gateway validates the `X-Payment-Receipt` signature against the challenge issued in step 2 before executing the operation and anchoring state. Malformed or expired receipts are rejected with a fresh HTTP 402 challenge.
+
 ---
 
 ## 📦 Installation
