@@ -40,6 +40,8 @@
 ```
 
 > **Verification note:** On step 3, the gateway validates the `X-Payment-Receipt` signature against the challenge issued in step 2 before executing the operation and anchoring state. Validation runs in a fixed order: signature recovery, challenge match, then expiry check — the first failing check short-circuits the request. Malformed or expired receipts are rejected with a fresh HTTP 402 challenge, and the newly issued challenge is returned in the response so the client can re-sign without an additional round trip.
+>
+> Because the checks short-circuit, a receipt that fails signature recovery is never compared against the stored challenge, and a receipt whose challenge does not match is never checked for expiry. Clients should treat any 402 response as authoritative and re-sign the returned challenge rather than replaying the previous receipt.
 
 ---
 
@@ -63,16 +65,16 @@ import { X402DynamicPricing, X402PaymentHandler } from "@importantoff/kite-x402-
 
 // 1. Configure the Agent
 const config = {
-  agentId: "agent-alpha-01",
-  accountAddress: "0xYourKiteAddress...",
-  rpcEndpoint: "https://rpc-testnet.gokite.ai",
-  settlementThreshold: 1000000n,
-  timeoutMs: 5000,
+  agentId: "agent-alpha-01",          // Unique identifier for this agent instance
+  accountAddress: "0xYourKiteAddress...", // Kite Chain address that signs x402 receipts
+  rpcEndpoint: "https://rpc-testnet.gokite.ai", // Kite Testnet (eip155:2368) RPC
+  settlementThreshold: 1000000n,      // Minimum amount (in base units) settled on-chain
+  timeoutMs: 5000,                    // Per-request timeout for gateway calls
 };
 
 // 2. Initialize the Engine
 const engine = new X402DynamicPricing(config, process.env.AGENT_PRIVATE_KEY!);
-engine.initialize();
+engine.initialize(); // Must be called before processOperation()
 
 // 3. Process an autonomous task
 const result = engine.processOperation({
@@ -80,8 +82,14 @@ const result = engine.processOperation({
   parameters: { model: "deepseek-r1", context_window: 8192 }
 });
 
+// `payloadDigest` is the tamper-resistant digest anchored for this execution.
 console.log("Execution Digest:", result.payloadDigest);
 ```
+
+> **Usage notes:**
+> - `initialize()` registers the agent identity and prepares the signing context; calling `processOperation()` before initialization throws.
+> - `settlementThreshold` is expressed in the smallest token unit (base units) and controls when accumulated charges are flushed on-chain.
+> - `X402PaymentHandler` is exported for clients that need to construct or inspect `X-Payment-Receipt` headers manually, for example when integrating with a custom HTTP client.
 
 ---
 
@@ -93,7 +101,7 @@ Run the included unit test suite:
 npx ts-node test/engine.test.ts
 ```
 
-All core state transitions and x402 payment handshakes are fully covered with deterministic assertions.
+All core state transitions and x402 payment handshakes are fully covered with deterministic assertions. The suite runs against the Kite Testnet RPC configured in the test file and requires Node.js 18+ with `npm install` already completed.
 
 ---
 
