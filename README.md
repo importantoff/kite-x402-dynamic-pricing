@@ -42,6 +42,11 @@
 > **Verification note:** On step 3, the gateway validates the `X-Payment-Receipt` signature against the challenge issued in step 2 before executing the operation and anchoring state. Validation runs in a fixed order: signature recovery, challenge match, then expiry check — the first failing check short-circuits the request. Malformed or expired receipts are rejected with a fresh HTTP 402 challenge, and the newly issued challenge is returned in the response so the client can re-sign without an additional round trip.
 >
 > Because the checks short-circuit, a receipt that fails signature recovery is never compared against the stored challenge, and a receipt whose challenge does not match is never checked for expiry. Clients should treat any 402 response as authoritative and re-sign the returned challenge rather than replaying the previous receipt.
+>
+> **Practical guidance for clients:**
+> - Read the `WWW-Authenticate` header (and/or the challenge field in the 402 body) from the response, sign *that* challenge, and retry the original request once with the resulting `X-Payment-Receipt`.
+> - Do not retry the same receipt after a 402 — a replayed receipt will fail the challenge match check and produce another 402.
+> - If you need to inspect or build receipts manually (e.g. with a custom HTTP client), use the exported `X402PaymentHandler` rather than hand-rolling the header format.
 
 ---
 
@@ -90,6 +95,7 @@ console.log("Execution Digest:", result.payloadDigest);
 > - `initialize()` registers the agent identity and prepares the signing context; calling `processOperation()` before initialization throws.
 > - `settlementThreshold` is expressed in the smallest token unit (base units) and controls when accumulated charges are flushed on-chain.
 > - `X402PaymentHandler` is exported for clients that need to construct or inspect `X-Payment-Receipt` headers manually, for example when integrating with a custom HTTP client.
+> - When a request is rejected with HTTP 402, always re-sign the challenge returned in that response; the previous receipt is no longer valid.
 
 ---
 
