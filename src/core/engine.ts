@@ -21,8 +21,29 @@ export class X402DynamicPricing {
   }
 
   public processOperation(payload: Record<string, unknown>, receipt?: X402Receipt): ExecutionRecord {
+    if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new TypeError("[X402DynamicPricing] payload must be a non-null plain object");
+    }
+
+    if (receipt !== undefined) {
+      this.assertValidReceipt(receipt);
+    }
+
     const id = `op_${crypto.randomBytes(8).toString("hex")}`;
-    const payloadStr = JSON.stringify(payload);
+
+    let payloadStr: string;
+    try {
+      payloadStr = JSON.stringify(payload);
+    } catch (err) {
+      throw new TypeError(
+        `[X402DynamicPricing] payload is not JSON-serializable: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+
+    if (typeof payloadStr !== "string") {
+      throw new TypeError("[X402DynamicPricing] payload serialized to a non-string value");
+    }
+
     const digest = crypto.createHash("sha256").update(payloadStr).digest("hex");
 
     const record: ExecutionRecord = {
@@ -38,6 +59,9 @@ export class X402DynamicPricing {
   }
 
   public getRecord(id: string): ExecutionRecord | undefined {
+    if (typeof id !== "string" || id.length === 0) {
+      return undefined;
+    }
     return this.records.get(id);
   }
 
@@ -47,5 +71,24 @@ export class X402DynamicPricing {
       if (rec.status === "VERIFIED") verified++;
     }
     return { totalRecords: this.records.size, verifiedCount: verified };
+  }
+
+  private assertValidReceipt(receipt: X402Receipt): void {
+    if (receipt === null || typeof receipt !== "object") {
+      throw new TypeError("[X402DynamicPricing] receipt must be an object when provided");
+    }
+
+    const candidate = receipt as unknown as Record<string, unknown>;
+
+    if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) {
+      throw new TypeError("[X402DynamicPricing] receipt.id must be a non-empty string");
+    }
+
+    if (
+      candidate.timestamp !== undefined &&
+      (typeof candidate.timestamp !== "number" || !Number.isFinite(candidate.timestamp))
+    ) {
+      throw new TypeError("[X402DynamicPricing] receipt.timestamp must be a finite number");
+    }
   }
 }
